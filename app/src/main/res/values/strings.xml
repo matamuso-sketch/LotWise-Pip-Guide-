@@ -1,0 +1,13 @@
+<resources>
+    <string name="app_name">LotWise</string>
+    <string name="app_tagline">Right signal. Right lot size.</string>
+    <string name="nav_signals">Signals</string>
+    <string name="nav_calculator">Calculator</string>
+    <string name="nav_history">History</string>
+    <string name="nav_risk">Risk</string>
+    <string name="action_refresh_rates">Refresh Rates</string>
+    <string name="action_open_calculator">Open in Calculator</string>
+    <string name="action_copy_plan">Copy Plan</string>
+    <string name="action_save_calculation">Save to Log</string>
+    <string name="disclaimer_notice">Reference FX spot rates via Frankfurter. Signal levels are illustrative technical setups for educational and position-sizing purposes only—not financial advice.</string>
+</resources>

@@ -1,0 +1,6 @@
+{
+  "name": "LotWise",
+  "description": "Mobile forex trading signals and precision lot size calculator. Right signal. Right lot size.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
