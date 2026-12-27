@@ -509,16 +509,18 @@ fun SignalCard(
             MiniPriceLadder(signal = signal)
 
             // Signature LotWise Highlight Strip: Right Lot Size!
+            val stripAccent = if (calc.isBelowMinimum) colors.caution else accentColor
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .background(accentColor.copy(alpha = 0.10f))
+                    .background(stripAccent.copy(alpha = if (calc.isBelowMinimum) 0.14f else 0.10f))
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Row(
+                    modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -526,28 +528,35 @@ fun SignalCard(
                         modifier = Modifier
                             .size(6.dp)
                             .clip(RoundedCornerShape(2.dp))
-                            .background(accentColor),
+                            .background(stripAccent),
                     )
                     Column {
                         Text(
-                            text = "RECOMMENDED LOT SIZE",
+                            text = if (calc.isBelowMinimum) "CALCULATED LOT SIZE" else "RECOMMENDED LOT SIZE",
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.Bold,
                             ),
-                            color = accentColor,
+                            color = stripAccent,
                         )
                         Text(
-                            text = "Risk ${LotSizeEngine.formatMoney(calc.actualRiskAmount, riskProfile.accountCurrency)} · ${LotSizeEngine.formatUnits(calc.units)} units",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            text = if (calc.isBelowMinimum) {
+                                LotSizeEngine.formatBelowMinimumMessage(calc, riskProfile.accountCurrency)
+                            } else {
+                                "Risk ${LotSizeEngine.formatMoney(calc.actualRiskAmount, riskProfile.accountCurrency)} · ${LotSizeEngine.formatUnits(calc.units)} units"
+                            },
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontWeight = if (calc.isBelowMinimum) FontWeight.Medium else FontWeight.Normal,
+                            ),
+                            color = if (calc.isBelowMinimum) colors.caution else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
+                Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "${LotSizeEngine.formatLots(calc.recommendedLots)} Lots",
+                    text = "${LotSizeEngine.formatDisplayLots(calc)} Lots",
                     style = LotWiseMonoStyles.PriceLarge,
-                    color = accentColor,
+                    color = stripAccent,
                 )
             }
         }

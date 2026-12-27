@@ -140,6 +140,7 @@ fun CalculatorScreen(
 
         // Hero Output Card
         item(key = "calc_result_hero") {
+            val heroAccent = if (result.isBelowMinimum) colors.caution else colors.buy
             TerminalHeroBackdrop(modifier = Modifier.fillMaxWidth()) {
                 Column(
                     modifier = Modifier
@@ -152,20 +153,20 @@ fun CalculatorScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.Top,
                     ) {
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "RECOMMENDED POSITION",
+                                text = if (result.isBelowMinimum) "CALCULATED LOT SIZE" else "RECOMMENDED POSITION",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = colors.buy,
+                                color = heroAccent,
                             )
                             Row(
                                 verticalAlignment = Alignment.Bottom,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 Text(
-                                    text = LotSizeEngine.formatLots(result.recommendedLots),
+                                    text = LotSizeEngine.formatDisplayLots(result),
                                     style = LotWiseMonoStyles.HeroFigure,
-                                    color = MaterialTheme.colorScheme.onBackground,
+                                    color = if (result.isBelowMinimum) colors.caution else MaterialTheme.colorScheme.onBackground,
                                     modifier = Modifier.testTag("calc_result_lots"),
                                 )
                                 Text(
@@ -176,25 +177,32 @@ fun CalculatorScreen(
                                 )
                             }
                             Text(
-                                text = "${result.standardLots} Std · ${result.miniLots} Mini · ${result.microLots} Micro (${LotSizeEngine.formatUnits(result.units)} units)",
+                                text = if (result.isBelowMinimum) {
+                                    "Exact: ${LotSizeEngine.formatLots3(result.calculatedLots3Dec)} lots (below 0.01 min)"
+                                } else {
+                                    "${result.standardLots} Std · ${result.miniLots} Mini · ${result.microLots} Micro (${LotSizeEngine.formatUnits(result.units)} units)"
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
+                        Spacer(modifier = Modifier.width(8.dp))
                         Column(
                             horizontalAlignment = Alignment.End,
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             result.direction?.let { DirectionPill(direction = it) }
+                            val badgeColor = if (result.isBelowMinimum) colors.caution else riskGuardColor
+                            val badgeLabel = if (result.isBelowMinimum) "BELOW MIN" else riskGuardLabel
                             Surface(
-                                color = riskGuardColor.copy(alpha = 0.14f),
+                                color = badgeColor.copy(alpha = 0.14f),
                                 shape = RoundedCornerShape(6.dp),
-                                border = BorderStroke(1.dp, riskGuardColor.copy(alpha = 0.35f)),
+                                border = BorderStroke(1.dp, badgeColor.copy(alpha = 0.35f)),
                             ) {
                                 Text(
-                                    text = riskGuardLabel,
+                                    text = badgeLabel,
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = riskGuardColor,
+                                    color = badgeColor,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                                 )
                             }
@@ -207,9 +215,12 @@ fun CalculatorScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         HeroMetric(
-                            label = "RISK AMOUNT",
-                            value = LotSizeEngine.formatMoney(result.actualRiskAmount, currency),
-                            color = colors.sell,
+                            label = if (result.isBelowMinimum) "MIN 0.01 RISK" else "RISK AMOUNT",
+                            value = LotSizeEngine.formatMoney(
+                                if (result.isBelowMinimum) result.minLotRiskAmount else result.actualRiskAmount,
+                                currency,
+                            ),
+                            color = if (result.isBelowMinimum) colors.caution else colors.sell,
                         )
                         HeroMetric(
                             label = "PIP VALUE / LOT",
@@ -217,7 +228,7 @@ fun CalculatorScreen(
                             color = MaterialTheme.colorScheme.onBackground,
                         )
                         HeroMetric(
-                            label = "EST. MARGIN",
+                            label = if (result.isBelowMinimum) "MIN 0.01 MARGIN" else "EST. MARGIN",
                             value = LotSizeEngine.formatMoney(result.estimatedMargin, currency),
                             color = colors.info,
                         )
@@ -231,9 +242,13 @@ fun CalculatorScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
                                 Text(
-                                    text = "Risk ${LotSizeEngine.formatPips(result.stopLossPips)}p (-${LotSizeEngine.formatMoney(result.actualRiskAmount, currency)})",
+                                    text = if (result.isBelowMinimum) {
+                                        "Min 0.01 SL ${LotSizeEngine.formatPips(result.stopLossPips)}p (-${LotSizeEngine.formatMoney(result.minLotRiskAmount, currency)})"
+                                    } else {
+                                        "Risk ${LotSizeEngine.formatPips(result.stopLossPips)}p (-${LotSizeEngine.formatMoney(result.actualRiskAmount, currency)})"
+                                    },
                                     style = LotWiseMonoStyles.Micro,
-                                    color = colors.sell,
+                                    color = if (result.isBelowMinimum) colors.caution else colors.sell,
                                 )
                                 Text(
                                     text = LotSizeEngine.formatRR(result.riskRewardRatio),
@@ -253,7 +268,29 @@ fun CalculatorScreen(
                         }
                     }
 
-                    if (result.exceedsDailyLimit) {
+                    if (result.isBelowMinimum) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(colors.cautionContainer)
+                                .padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Warning,
+                                contentDescription = "Below minimum lot warning",
+                                tint = colors.caution,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = LotSizeEngine.formatBelowMinimumMessage(result, currency),
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                color = colors.caution,
+                            )
+                        }
+                    } else if (result.exceedsDailyLimit) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -570,9 +607,14 @@ fun CalculatorScreen(
                     onClick = {
                         val copyText = buildString {
                             appendLine("LotWise Sizing Plan — ${pair.symbol}")
-                            appendLine("Recommended Lots: ${LotSizeEngine.formatLots(result.recommendedLots)} (${LotSizeEngine.formatUnits(result.units)} units)")
+                            if (result.isBelowMinimum) {
+                                appendLine("Calculated Lots: ${LotSizeEngine.formatLots3(result.calculatedLots3Dec)} Lots")
+                                appendLine(LotSizeEngine.formatBelowMinimumMessage(result, currency))
+                            } else {
+                                appendLine("Recommended Lots: ${LotSizeEngine.formatLots(result.recommendedLots)} (${LotSizeEngine.formatUnits(result.units)} units)")
+                                appendLine("Risk: ${LotSizeEngine.formatMoney(result.actualRiskAmount, currency)} (${DecimalFormat("0.00", DecimalFormatSymbols(Locale.US)).format(result.actualRiskPercent)}%)")
+                            }
                             appendLine("Stop Loss: ${LotSizeEngine.formatPips(result.stopLossPips)} pips")
-                            appendLine("Risk: ${LotSizeEngine.formatMoney(result.actualRiskAmount, currency)} (${DecimalFormat("0.00", DecimalFormatSymbols(Locale.US)).format(result.actualRiskPercent)}%)")
                             result.riskRewardRatio?.let { appendLine("R:R: ${LotSizeEngine.formatRR(it)}") }
                             appendLine("Est. Margin (1:${uiState.riskProfile.leverage}): ${LotSizeEngine.formatMoney(result.estimatedMargin, currency)}")
                         }

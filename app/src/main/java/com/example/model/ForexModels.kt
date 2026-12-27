@@ -89,8 +89,12 @@ data class RiskProfile(
 data class LotCalculationResult(
     val pairSymbol: String,
     val direction: SignalDirection?,
-    val recommendedLots: Double,     // floored to 0.01 micro-lots so risk <= cap
-    val exactLots: Double,
+    val recommendedLots: Double,     // floored to 0.01 micro-lots when >= 0.01; 0.0 if below broker minimum
+    val exactLots: Double,           // raw calculated lot size = Risk / (SL pips * pip value)
+    val calculatedLots3Dec: Double,  // exact lot size formatted to 3 decimals (floored, e.g. 0.004)
+    val isBelowMinimum: Boolean,     // true when exactLots < 0.01 broker minimum
+    val minLotRiskAmount: Double,    // actual risk amount if placing broker minimum 0.01 lot
+    val minLotRiskPercent: Double,   // actual risk % if placing broker minimum 0.01 lot
     val units: Long,
     val standardLots: Int,
     val miniLots: Int,

@@ -429,6 +429,7 @@ class LotWiseViewModel(private val repository: LotWiseRepository) : ViewModel() 
         val calc = state.calculator
         val result = state.calculatorResult
         val balance = calc.balanceInput.toDoubleOrNull() ?: state.riskProfile.accountBalance
+        val savedLots = if (result.isBelowMinimum) result.calculatedLots3Dec else result.recommendedLots
         val record = CalculationRecordEntity(
             pairSymbol = calc.pairSymbol,
             direction = result.direction?.label ?: "SIZE",
@@ -439,13 +440,13 @@ class LotWiseViewModel(private val repository: LotWiseRepository) : ViewModel() 
             entryPrice = if (calc.mode == StopLossInputMode.BY_PRICE) calc.entryPriceInput.toDoubleOrNull() else null,
             stopLossPrice = if (calc.mode == StopLossInputMode.BY_PRICE) calc.stopLossPriceInput.toDoubleOrNull() else null,
             takeProfitPrice = if (calc.mode == StopLossInputMode.BY_PRICE) calc.takeProfitPriceInput.toDoubleOrNull() else null,
-            recommendedLots = result.recommendedLots,
+            recommendedLots = savedLots,
             riskAmount = result.actualRiskAmount,
             riskRewardRatio = result.riskRewardRatio,
         )
         viewModelScope.launch {
             repository.saveCalculation(record)
-            _snackbarEvents.emit("Saved ${LotSizeEngine.formatLots(result.recommendedLots)} lot plan to Calc Log")
+            _snackbarEvents.emit("Saved ${LotSizeEngine.formatDisplayLots(result)} lot plan to Calc Log")
         }
     }
 

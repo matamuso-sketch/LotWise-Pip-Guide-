@@ -347,16 +347,21 @@ private fun CalcLogCard(
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
+                    val isBelowMin = item.recommendedLots > 0.0 && item.recommendedLots < 0.01
                     Text(
-                        text = "${LotSizeEngine.formatLots(item.recommendedLots)} Lots",
+                        text = "${LotSizeEngine.formatDisplayLots(item.recommendedLots)} Lots",
                         style = LotWiseMonoStyles.PriceSmall.copy(fontWeight = FontWeight.Bold),
-                        color = colors.buy,
+                        color = if (isBelowMin) colors.caution else colors.buy,
                     )
                 }
                 Text(
-                    text = "Risk ${LotSizeEngine.formatMoney(item.riskAmount, currency)} (${DecimalFormat("0.##", DecimalFormatSymbols(Locale.US)).format(item.riskPercent)}%) · SL ${LotSizeEngine.formatPips(item.stopLossPips)}p",
+                    text = if (item.recommendedLots > 0.0 && item.recommendedLots < 0.01) {
+                        "Below Minimum · Min 0.01 risks ${LotSizeEngine.formatMoney(item.riskAmount, currency)}"
+                    } else {
+                        "Risk ${LotSizeEngine.formatMoney(item.riskAmount, currency)} (${DecimalFormat("0.##", DecimalFormatSymbols(Locale.US)).format(item.riskPercent)}%) · SL ${LotSizeEngine.formatPips(item.stopLossPips)}p"
+                    },
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (item.recommendedLots > 0.0 && item.recommendedLots < 0.01) colors.caution else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
                     text = dateLabel + (item.riskRewardRatio?.let { " · R:R ${LotSizeEngine.formatRR(it)}" } ?: ""),

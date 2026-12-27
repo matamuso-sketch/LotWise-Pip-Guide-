@@ -240,10 +240,11 @@ fun SignalDetailScreen(
 
         // Personalized Right Lot Size Card
         item(key = "lot_size_card") {
+            val lotAccent = if (calc.isBelowMinimum) colors.caution else accent
             Surface(
                 color = MaterialTheme.colorScheme.surfaceContainer,
                 shape = RoundedCornerShape(20.dp),
-                border = BorderStroke(1.2.dp, accent.copy(alpha = 0.45f)),
+                border = BorderStroke(1.2.dp, lotAccent.copy(alpha = 0.55f)),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(
@@ -255,25 +256,30 @@ fun SignalDetailScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.Top,
                     ) {
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "YOUR LOT SIZE",
+                                text = if (calc.isBelowMinimum) "CALCULATED LOT SIZE" else "YOUR LOT SIZE",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = accent,
+                                color = lotAccent,
                             )
                             Text(
-                                text = "${LotSizeEngine.formatLots(calc.recommendedLots)}",
+                                text = "${LotSizeEngine.formatDisplayLots(calc)} Lots",
                                 style = LotWiseMonoStyles.HeroFigure,
-                                color = MaterialTheme.colorScheme.onSurface,
+                                color = if (calc.isBelowMinimum) colors.caution else MaterialTheme.colorScheme.onSurface,
                             )
                             Text(
-                                text = "${calc.standardLots} Std · ${calc.miniLots} Mini · ${calc.microLots} Micro (${LotSizeEngine.formatUnits(calc.units)} units)",
+                                text = if (calc.isBelowMinimum) {
+                                    "Exact: ${LotSizeEngine.formatLots3(calc.calculatedLots3Dec)} lots (below 0.01 min)"
+                                } else {
+                                    "${calc.standardLots} Std · ${calc.miniLots} Mini · ${calc.microLots} Micro (${LotSizeEngine.formatUnits(calc.units)} units)"
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
+                        Spacer(modifier = Modifier.width(8.dp))
                         Surface(
-                            color = accent.copy(alpha = 0.14f),
+                            color = lotAccent.copy(alpha = 0.14f),
                             shape = RoundedCornerShape(10.dp),
                         ) {
                             Column(
@@ -281,17 +287,24 @@ fun SignalDetailScreen(
                                 horizontalAlignment = Alignment.End,
                             ) {
                                 Text(
-                                    text = "ACTUAL RISK",
+                                    text = if (calc.isBelowMinimum) "MIN 0.01 RISK" else "ACTUAL RISK",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = accent,
+                                    color = lotAccent,
                                 )
                                 Text(
-                                    text = LotSizeEngine.formatMoney(calc.actualRiskAmount, riskProfile.accountCurrency),
+                                    text = LotSizeEngine.formatMoney(
+                                        if (calc.isBelowMinimum) calc.minLotRiskAmount else calc.actualRiskAmount,
+                                        riskProfile.accountCurrency,
+                                    ),
                                     style = LotWiseMonoStyles.PriceMedium,
-                                    color = accent,
+                                    color = lotAccent,
                                 )
                                 Text(
-                                    text = "${DecimalFormat("0.00", DecimalFormatSymbols(Locale.US)).format(calc.actualRiskPercent)}% of acct",
+                                    text = if (calc.isBelowMinimum) {
+                                        "${DecimalFormat("0.0", DecimalFormatSymbols(Locale.US)).format(calc.minLotRiskPercent)}% of acct"
+                                    } else {
+                                        "${DecimalFormat("0.00", DecimalFormatSymbols(Locale.US)).format(calc.actualRiskPercent)}% of acct"
+                                    },
                                     style = LotWiseMonoStyles.Micro,
                                     color = colors.textTertiary,
                                 )
@@ -299,7 +312,29 @@ fun SignalDetailScreen(
                         }
                     }
 
-                    if (calc.exceedsDailyLimit) {
+                    if (calc.isBelowMinimum) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(colors.cautionContainer)
+                                .padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Warning,
+                                contentDescription = "Below minimum lot warning",
+                                tint = colors.caution,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = LotSizeEngine.formatBelowMinimumMessage(calc, riskProfile.accountCurrency),
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                color = colors.caution,
+                            )
+                        }
+                    } else if (calc.exceedsDailyLimit) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -367,9 +402,13 @@ fun SignalDetailScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
                                 Text(
-                                    text = "SL -${LotSizeEngine.formatMoney(calc.actualRiskAmount, riskProfile.accountCurrency)}",
+                                    text = if (calc.isBelowMinimum) {
+                                        "Min 0.01 SL -${LotSizeEngine.formatMoney(calc.minLotRiskAmount, riskProfile.accountCurrency)}"
+                                    } else {
+                                        "SL -${LotSizeEngine.formatMoney(calc.actualRiskAmount, riskProfile.accountCurrency)}"
+                                    },
                                     style = LotWiseMonoStyles.Micro,
-                                    color = colors.sell,
+                                    color = if (calc.isBelowMinimum) colors.caution else colors.sell,
                                 )
                                 Text(
                                     text = "R:R ${calc.riskRewardRatio?.let { LotSizeEngine.formatRR(it) } ?: "—"}",
@@ -420,7 +459,7 @@ fun SignalDetailScreen(
                         label = "Entry Zone",
                         price = LotSizeEngine.formatPrice(pair, signal.entryPrice),
                         meta = "${signal.sessionTag} · ${signal.timeframe.label}",
-                        lotSplit = "${LotSizeEngine.formatLots(calc.recommendedLots)} lots",
+                        lotSplit = if (calc.isBelowMinimum) "Calc ${LotSizeEngine.formatLots3(calc.calculatedLots3Dec)} lots" else "${LotSizeEngine.formatLots(calc.recommendedLots)} lots",
                         accentColor = colors.info,
                     )
                     HorizontalDivider(color = colors.border.copy(alpha = 0.6f))
@@ -428,7 +467,11 @@ fun SignalDetailScreen(
                         label = "Stop Loss",
                         price = LotSizeEngine.formatPrice(pair, signal.stopLoss),
                         meta = "-${LotSizeEngine.formatPips(calc.stopLossPips)} pips",
-                        lotSplit = "-${LotSizeEngine.formatMoney(calc.actualRiskAmount, riskProfile.accountCurrency)}",
+                        lotSplit = if (calc.isBelowMinimum) {
+                            "Min 0.01: -${LotSizeEngine.formatMoney(calc.minLotRiskAmount, riskProfile.accountCurrency)}"
+                        } else {
+                            "-${LotSizeEngine.formatMoney(calc.actualRiskAmount, riskProfile.accountCurrency)}"
+                        },
                         accentColor = colors.sell,
                     )
                     HorizontalDivider(color = colors.border.copy(alpha = 0.6f))
@@ -436,21 +479,33 @@ fun SignalDetailScreen(
                         label = "Take Profit 1 (50%)",
                         price = LotSizeEngine.formatPrice(pair, signal.takeProfit1),
                         meta = "+${LotSizeEngine.formatPips(tp1Pips)} pips · 1:${DecimalFormat("0.0", DecimalFormatSymbols(Locale.US)).format(tp1Pips / calc.stopLossPips)}",
-                        lotSplit = "${LotSizeEngine.formatLots(tp1Lots)} lots",
+                        lotSplit = if (calc.isBelowMinimum) {
+                            "Min 0.01: +${LotSizeEngine.formatMoney(tp1Pips * calc.pipValuePerStandardLot * 0.01, riskProfile.accountCurrency)}"
+                        } else {
+                            "${LotSizeEngine.formatLots(tp1Lots)} lots"
+                        },
                         accentColor = colors.buy,
                     )
                     OrderLevelRow(
                         label = "Take Profit 2 (30%)",
                         price = LotSizeEngine.formatPrice(pair, signal.takeProfit2),
                         meta = "+${LotSizeEngine.formatPips(tp2Pips)} pips · 1:${DecimalFormat("0.0", DecimalFormatSymbols(Locale.US)).format(tp2Pips / calc.stopLossPips)}",
-                        lotSplit = "${LotSizeEngine.formatLots(tp2Lots)} lots",
+                        lotSplit = if (calc.isBelowMinimum) {
+                            "Min 0.01: +${LotSizeEngine.formatMoney(tp2Pips * calc.pipValuePerStandardLot * 0.01, riskProfile.accountCurrency)}"
+                        } else {
+                            "${LotSizeEngine.formatLots(tp2Lots)} lots"
+                        },
                         accentColor = colors.buy,
                     )
                     OrderLevelRow(
                         label = "Take Profit 3 (20%)",
                         price = LotSizeEngine.formatPrice(pair, signal.takeProfit3),
                         meta = "+${LotSizeEngine.formatPips(tp3Pips)} pips · 1:${DecimalFormat("0.0", DecimalFormatSymbols(Locale.US)).format(tp3Pips / calc.stopLossPips)}",
-                        lotSplit = "${LotSizeEngine.formatLots(tp3Lots)} lots",
+                        lotSplit = if (calc.isBelowMinimum) {
+                            "Min 0.01: +${LotSizeEngine.formatMoney(tp3Pips * calc.pipValuePerStandardLot * 0.01, riskProfile.accountCurrency)}"
+                        } else {
+                            "${LotSizeEngine.formatLots(tp3Lots)} lots"
+                        },
                         accentColor = colors.buy,
                     )
                 }

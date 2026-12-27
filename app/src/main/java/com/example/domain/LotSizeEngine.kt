@@ -110,20 +110,37 @@ object LotSizeEngine {
             0.0
         }
 
-        // Floor to 0.01 micro-lot step so actual risk NEVER silently exceeds trader's cap
-        val recommendedLots = floor(exactLots * 100.0) / 100.0
-        val units = (recommendedLots * pair.contractSize).roundToLong()
+        val brokerMinLot = 0.01
+        val eps = 1e-9
+        val isBelowMinimum = exactLots + eps < brokerMinLot
+        val calculatedLots3Dec = floor((exactLots + eps) * 1000.0) / 1000.0
+
+        // Floor to 0.01 micro-lot step when >= 0.01 so risk NEVER rounds up above trader's cap
+        val recommendedLots = if (isBelowMinimum) {
+            0.0
+        } else {
+            floor((exactLots + eps) * 100.0) / 100.0
+        }
+
+        val minLotRiskAmount = brokerMinLot * safeSlPips * pipValuePerLot
+        val minLotRiskPercent = if (safeBalance > 0.0) (minLotRiskAmount / safeBalance) * 100.0 else 0.0
+
+        // For margin/units/reward preview: use recommendedLots when valid, or 0.01 min lot when below min
+        val effectiveLotsForUnits = if (isBelowMinimum) 0.0 else recommendedLots
+        val effectiveLotsForRisk = if (isBelowMinimum) minLotRiskAmount else recommendedLots * safeSlPips * pipValuePerLot
+        val units = (effectiveLotsForUnits * pair.contractSize).roundToLong()
 
         val totalMicroLots = (recommendedLots * 100.0).roundToLong().coerceAtLeast(0L)
         val standardLots = (totalMicroLots / 100L).toInt()
         val miniLots = ((totalMicroLots % 100L) / 10L).toInt()
         val microLots = (totalMicroLots % 10L).toInt()
 
-        val pipValueForPosition = pipValuePerLot * recommendedLots
-        val actualRiskAmount = recommendedLots * safeSlPips * pipValuePerLot
+        val pipValueForPosition = pipValuePerLot * (if (isBelowMinimum) brokerMinLot else recommendedLots)
+        val actualRiskAmount = effectiveLotsForRisk
         val actualRiskPercent = if (safeBalance > 0.0) (actualRiskAmount / safeBalance) * 100.0 else 0.0
 
-        val notionalInBase = recommendedLots * pair.contractSize
+        val notionalLotBasis = if (isBelowMinimum) brokerMinLot else recommendedLots
+        val notionalInBase = notionalLotBasis * pair.contractSize
         val notionalInAccount = if (pair.base == "XAU") {
             val refPrice = entryPrice ?: pair.defaultRate
             convert(notionalInBase * refPrice, "USD", accountCurrency.code, usdRates)
@@ -141,6 +158,10 @@ object LotSizeEngine {
             direction = direction,
             recommendedLots = recommendedLots,
             exactLots = exactLots,
+            calculatedLots3Dec = calculatedLots3Dec,
+            isBelowMinimum = isBelowMinimum,
+            minLotRiskAmount = minLotRiskAmount,
+            minLotRiskPercent = minLotRiskPercent,
             units = units,
             standardLots = standardLots,
             miniLots = miniLots,
@@ -155,7 +176,7 @@ object LotSizeEngine {
             takeProfitPips = cleanTpPips,
             rewardAmount = rewardAmount,
             riskRewardRatio = rrRatio,
-            exceedsDailyLimit = safeRisk > maxDailyDrawdownPercent,
+            exceedsDailyLimit = if (isBelowMinimum) minLotRiskPercent > maxDailyDrawdownPercent else safeRisk > maxDailyDrawdownPercent,
         )
     }
 
@@ -169,6 +190,23 @@ object LotSizeEngine {
 
     fun formatLots(lots: Double): String {
         return DecimalFormat("0.00", DecimalFormatSymbols(Locale.US)).format(lots)
+    }
+
+    fun formatLots3(lots: Double): String {
+        return DecimalFormat("0.000", DecimalFormatSymbols(Locale.US)).format(lots)
+    }
+
+    fun formatDisplayLots(result: LotCalculationResult): String {
+        return if (result.isBelowMinimum) formatLots3(result.calculatedLots3Dec) else formatLots(result.recommendedLots)
+    }
+
+    fun formatDisplayLots(lots: Double): String {
+        return if (lots > 0.0 && lots < 0.01) formatLots3(lots) else formatLots(lots)
+    }
+
+    fun formatBelowMinimumMessage(result: LotCalculationResult, currency: AccountCurrency): String {
+        val pct = DecimalFormat("0.0", DecimalFormatSymbols(Locale.US)).format(result.minLotRiskPercent)
+        return "Below Minimum - Min 0.01 risks ${formatMoney(result.minLotRiskAmount, currency)} ($pct%)"
     }
 
     fun formatPips(pips: Double): String {
@@ -246,8 +284,13 @@ object LotSizeEngine {
             appendLine("TP1: ${formatPrice(pair, signal.takeProfit1)} (+${formatPips(tp1Pips)} pips)")
             appendLine("TP2: ${formatPrice(pair, signal.takeProfit2)} (+${formatPips(tp2Pips)} pips)")
             appendLine("TP3: ${formatPrice(pair, signal.takeProfit3)} (+${formatPips(tp3Pips)} pips)")
-            appendLine("Recommended Lot Size: ${formatLots(result.recommendedLots)} lots (${formatUnits(result.units)} units)")
-            appendLine("Risk: ${formatMoney(result.actualRiskAmount, currency)} (${DecimalFormat("0.00", DecimalFormatSymbols(Locale.US)).format(result.actualRiskPercent)}%)")
+            if (result.isBelowMinimum) {
+                appendLine("Calculated Lot Size: ${formatLots3(result.calculatedLots3Dec)} Lots")
+                appendLine(formatBelowMinimumMessage(result, currency))
+            } else {
+                appendLine("Recommended Lot Size: ${formatLots(result.recommendedLots)} Lots (${formatUnits(result.units)} units)")
+                appendLine("Risk: ${formatMoney(result.actualRiskAmount, currency)} (${DecimalFormat("0.00", DecimalFormatSymbols(Locale.US)).format(result.actualRiskPercent)}%)")
+            }
             appendLine("Right signal. Right lot size.")
         }
     }
