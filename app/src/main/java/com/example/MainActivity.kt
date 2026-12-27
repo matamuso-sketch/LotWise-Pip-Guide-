@@ -26,14 +26,17 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
+        rewardedAdManager = RewardedAdManager(applicationContext)
         try {
-            MobileAds.initialize(this) {}
+            MobileAds.initialize(this) {
+                runOnUiThread {
+                    if (!isDestroyed && !isFinishing) {
+                        rewardedAdManager.preload()
+                    }
+                }
+            }
         } catch (t: Throwable) {
             Log.w("LotWiseMain", "MobileAds initialization skipped: ${t.message}")
-        }
-
-        rewardedAdManager = RewardedAdManager(applicationContext).apply {
-            preload()
         }
 
         val database = LotWiseDatabase.getInstance(applicationContext)

@@ -20,20 +20,20 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Restore debug keystore
+      - name: Restore and verify debug keystore
         run: |
+          EXPECTED_SHA256="AD:7A:F2:0C:8A:59:88:85:04:C9:49:BA:22:B8:D1:7D:13:61:A4:7D:A5:C9:82:2F:56:33:2B:05:10:B5:CE:01"
           if [ -f debug.keystore.base64 ]; then
             tr -d '\r\n' < debug.keystore.base64 | base64 -d > debug.keystore
           elif [ ! -f debug.keystore ]; then
-            keytool -genkeypair -v \
-              -keystore debug.keystore \
-              -storepass android \
-              -alias androiddebugkey \
-              -keypass android \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
+            echo "::error::Missing debug.keystore.base64 — refusing to generate a random signing key that would conflict with existing LotWise installs."
+            exit 1
+          fi
+          ACTUAL_SHA256=$(keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | awk '/SHA256:/ {print $2}')
+          echo "Keystore SHA-256: $ACTUAL_SHA256"
+          if [ "$ACTUAL_SHA256" != "$EXPECTED_SHA256" ]; then
+            echo "::error::Signing key mismatch! Expected $EXPECTED_SHA256 but found $ACTUAL_SHA256."
+            exit 1
           fi
 
       - name: Set up Gradle
@@ -44,6 +44,15 @@ jobs:
 
       - name: Build debug APK
         run: ./gradlew :app:assembleDebug --no-daemon
+
+      - name: Verify APK metadata and signature
+        run: |
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          SDK_DIR="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          APKSIGNER=$(find "$SDK_DIR/build-tools" -maxdepth 2 -name apksigner | sort -V | tail -n 1)
+          AAPT2=$(find "$SDK_DIR/build-tools" -maxdepth 2 -name aapt2 | sort -V | tail -n 1)
+          "$AAPT2" dump badging "$APK" | head -n 3
+          "$APKSIGNER" verify --print-certs "$APK"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
