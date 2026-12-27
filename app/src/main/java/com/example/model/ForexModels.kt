@@ -18,7 +18,27 @@ enum class SignalStatus(val label: String, val isClosed: Boolean = false) {
     HIT_TP2("TP2 HIT", isClosed = true),
     HIT_TP3("TP3 HIT", isClosed = true),
     STOPPED("SL HIT", isClosed = true),
+    CANCELLED("CANCELLED", isClosed = true),
 }
+
+enum class HistoryOutcome(val label: String) {
+    WIN("WIN"),
+    LOSS("LOSS"),
+    OPEN("OPEN"),
+    CANCELLED("CANCELLED"),
+}
+
+data class SignalHistorySummary(
+    val totalSignals: Int,
+    val wins: Int,
+    val losses: Int,
+    val openCount: Int,
+    val cancelledCount: Int,
+    val winRatePercent: Double,
+    val totalPips: Double,
+    val last30DaysCount: Int,
+    val last30DaysPips: Double,
+)
 
 enum class ConfidenceGrade(val label: String, val score: Int) {
     A_PLUS("A+", 92),
@@ -75,7 +95,19 @@ data class ForexSignal(
     val outcomePips: Double? = null,
     val outcomeRR: Double? = null,
     val closedDateLabel: String? = null,
-)
+    val isLockedForFree: Boolean = false,
+    val daysAgo: Int = 0,
+    val timestampLabel: String = "",
+) {
+    val historyOutcome: HistoryOutcome
+        get() = when (status) {
+            SignalStatus.HIT_TP2, SignalStatus.HIT_TP3 -> HistoryOutcome.WIN
+            SignalStatus.STOPPED -> HistoryOutcome.LOSS
+            SignalStatus.CANCELLED -> HistoryOutcome.CANCELLED
+            SignalStatus.HIT_TP1 -> if ((outcomePips ?: 0.0) > 0.0) HistoryOutcome.WIN else HistoryOutcome.OPEN
+            SignalStatus.ACTIVE, SignalStatus.PENDING -> HistoryOutcome.OPEN
+        }
+}
 
 data class RiskProfile(
     val accountBalance: Double = 10_000.0,
@@ -177,6 +209,46 @@ object PairCatalog {
 }
 
 object SignalCatalog {
+    private const val HOUR_MS = 3_600_000L
+    private const val DAY_MS = 86_400_000L
+
+    fun computeTimestampMillis(signal: ForexSignal, anchorMillis: Long = System.currentTimeMillis()): Long {
+        return anchorMillis - (signal.daysAgo * DAY_MS)
+    }
+
+    fun computeHistorySummary(signals: List<ForexSignal>): SignalHistorySummary {
+        val wins = signals.count { it.historyOutcome == HistoryOutcome.WIN }
+        val losses = signals.count { it.historyOutcome == HistoryOutcome.LOSS }
+        val openCount = signals.count { it.historyOutcome == HistoryOutcome.OPEN }
+        val cancelledCount = signals.count { it.historyOutcome == HistoryOutcome.CANCELLED }
+        val decided = wins + losses
+        val winRate = if (decided > 0) (wins.toDouble() / decided.toDouble()) * 100.0 else 0.0
+        val totalPips = signals.sumOf { s ->
+            when (s.historyOutcome) {
+                HistoryOutcome.WIN, HistoryOutcome.LOSS -> s.outcomePips ?: 0.0
+                else -> 0.0
+            }
+        }
+        val last30 = signals.filter { it.daysAgo <= 30 }
+        val last30Pips = last30.sumOf { s ->
+            when (s.historyOutcome) {
+                HistoryOutcome.WIN, HistoryOutcome.LOSS -> s.outcomePips ?: 0.0
+                else -> 0.0
+            }
+        }
+        return SignalHistorySummary(
+            totalSignals = signals.size,
+            wins = wins,
+            losses = losses,
+            openCount = openCount,
+            cancelledCount = cancelledCount,
+            winRatePercent = winRate,
+            totalPips = totalPips,
+            last30DaysCount = last30.size,
+            last30DaysPips = last30Pips,
+        )
+    }
+
     val activeSignals: List<ForexSignal> = listOf(
         ForexSignal(
             id = "sig_eurusd_01",
@@ -193,7 +265,10 @@ object SignalCatalog {
             publishedLabel = "18m ago",
             sessionTag = "London / NY",
             confluences = listOf("H4 Demand Zone", "Bullish BOS", "RSI Divergence", "London Liquidity Sweep"),
-            analystNote = "Price swept Asian session lows into the H4 institutional demand block and closed back above 1.0830 with strong buyer absorption. Favor partial lock at TP1 and trail stop to breakeven.",
+            analystNote = "Price swept Asian session lows into the H4 institutional demand block and closed back above 1.0830. Favor partial scale-out at TP1 and consider moving stop to breakeven.",
+            isLockedForFree = false,
+            daysAgo = 0,
+            timestampLabel = "Today · 18m ago",
         ),
         ForexSignal(
             id = "sig_gbpjpy_02",
@@ -211,6 +286,9 @@ object SignalCatalog {
             sessionTag = "London",
             confluences = listOf("Bearish Supply Flip", "Equal Highs Sweep", "50 EMA Rejection", "D1 Structure Cap"),
             analystNote = "Rejection wick above 196.10 cleared resting buy stops. Momentum turned lower on H1 close. Keep tight position sizing due to wider JPY cross ATR volatility.",
+            isLockedForFree = true,
+            daysAgo = 0,
+            timestampLabel = "Today · 42m ago",
         ),
         ForexSignal(
             id = "sig_xauusd_03",
@@ -228,6 +306,9 @@ object SignalCatalog {
             sessionTag = "NY Open",
             confluences = listOf("Fib 0.618 Pullback", "Higher-Low Trendline", "Order Block Retest"),
             analystNote = "Waiting for clean limit fill inside the 2647–2650 discount zone. Do not chase above 2655; protect capital strictly with a 95-pip ($9.50) stop.",
+            isLockedForFree = true,
+            daysAgo = 0,
+            timestampLabel = "Today · 1h ago",
         ),
         ForexSignal(
             id = "sig_usdjpy_04",
@@ -244,7 +325,12 @@ object SignalCatalog {
             publishedLabel = "3h ago",
             sessionTag = "Tokyo / London",
             confluences = listOf("Double Top", "Lower High H1", "Yield Spread Fade"),
-            analystNote = "TP1 secured for +56 pips. Move remaining runner stop to entry (154.780) and let TP2/TP3 develop through the New York session.",
+            analystNote = "TP1 reached (+56 pips). Traders often move remaining runner stop to entry (154.780) while monitoring TP2/TP3 through New York.",
+            outcomePips = 56.0,
+            outcomeRR = 1.65,
+            isLockedForFree = false,
+            daysAgo = 1,
+            timestampLabel = "Yesterday · 3h ago",
         ),
         ForexSignal(
             id = "sig_gbpusd_05",
@@ -261,7 +347,10 @@ object SignalCatalog {
             publishedLabel = "2h ago",
             sessionTag = "London",
             confluences = listOf("VWAP Reclaim", "Session Open Support", "Bullish Engulfing"),
-            analystNote = "Steady bullish continuation above London open VWAP. Watch 1.2712 intraday resistance for first partial take-profit.",
+            analystNote = "Steady bullish structure above London open VWAP. Watch 1.2712 intraday resistance for first potential partial target.",
+            isLockedForFree = false,
+            daysAgo = 0,
+            timestampLabel = "Today · 2h ago",
         ),
         ForexSignal(
             id = "sig_audusd_06",
@@ -278,7 +367,10 @@ object SignalCatalog {
             publishedLabel = "4h ago",
             sessionTag = "Sydney / NY",
             confluences = listOf("Daily Bearish FVG", "200 EMA Ceiling", "USD Strength Bias"),
-            analystNote = "Limit sell resting at the daily fair value gap midpoint. Invalidation cleanly above the prior swing high at 0.66120.",
+            analystNote = "Limit sell analysis placed at the daily fair value gap midpoint. Technical invalidation sits above prior swing high at 0.66120.",
+            isLockedForFree = true,
+            daysAgo = 1,
+            timestampLabel = "Yesterday · 4h ago",
         ),
         ForexSignal(
             id = "sig_usdcad_07",
@@ -295,7 +387,10 @@ object SignalCatalog {
             publishedLabel = "5h ago",
             sessionTag = "New York",
             confluences = listOf("Ascending Channel", "Break & Retest", "Oil Softness"),
-            analystNote = "Clean structural retest of 1.3920 breakout level. Solid 1:2.9 target to TP2 with disciplined downside protection.",
+            analystNote = "Structural retest of 1.3920 breakout area. Manage position size carefully for downside risk below 1.38950.",
+            isLockedForFree = false,
+            daysAgo = 1,
+            timestampLabel = "Yesterday · 5h ago",
         ),
     )
 
@@ -315,16 +410,18 @@ object SignalCatalog {
             publishedLabel = "Closed",
             sessionTag = "London",
             confluences = listOf("H4 Demand Zone", "BOS"),
-            analystNote = "Clean expansion into London close.",
+            analystNote = "Expansion into London close reached TP2.",
             outcomePips = 66.0,
             outcomeRR = 2.75,
             closedDateLabel = "2d ago",
+            daysAgo = 2,
+            timestampLabel = "2d ago",
         ),
         ForexSignal(
             id = "cls_02",
             pairSymbol = "USD/CHF",
             direction = SignalDirection.SELL,
-            status = SignalStatus.HIT_TP1,
+            status = SignalStatus.HIT_TP2,
             timeframe = Timeframe.H1,
             grade = ConfidenceGrade.A,
             entryPrice = 0.89140,
@@ -335,10 +432,12 @@ object SignalCatalog {
             publishedLabel = "Closed",
             sessionTag = "London",
             confluences = listOf("Supply Sweep", "RSI Overbought"),
-            analystNote = "Secured TP1 before FOMC minutes.",
-            outcomePips = 36.0,
-            outcomeRR = 1.64,
+            analystNote = "Reached target before FOMC minutes.",
+            outcomePips = 64.0,
+            outcomeRR = 2.91,
             closedDateLabel = "3d ago",
+            daysAgo = 3,
+            timestampLabel = "3d ago",
         ),
         ForexSignal(
             id = "cls_03",
@@ -355,10 +454,12 @@ object SignalCatalog {
             publishedLabel = "Closed",
             sessionTag = "Tokyo",
             confluences = listOf("Range Breakout"),
-            analystNote = "Stopped strictly at -1.0R on Tokyo reversal. Risk stayed capped.",
+            analystNote = "Stopped at -1.0R on Tokyo reversal. Stop loss limited downside.",
             outcomePips = -34.0,
             outcomeRR = -1.0,
             closedDateLabel = "4d ago",
+            daysAgo = 4,
+            timestampLabel = "4d ago",
         ),
         ForexSignal(
             id = "cls_04",
@@ -375,10 +476,12 @@ object SignalCatalog {
             publishedLabel = "Closed",
             sessionTag = "New York",
             confluences = listOf("Institutional Accumulation", "Fib 0.618"),
-            analystNote = "Full target run on softer US yields.",
+            analystNote = "Target run followed softer US yields.",
             outcomePips = 440.0,
             outcomeRR = 4.89,
             closedDateLabel = "6d ago",
+            daysAgo = 6,
+            timestampLabel = "6d ago",
         ),
         ForexSignal(
             id = "cls_05",
@@ -395,10 +498,12 @@ object SignalCatalog {
             publishedLabel = "Closed",
             sessionTag = "Sydney / London",
             confluences = listOf("Trendline Break", "Bearish Engulfing"),
-            analystNote = "Smooth risk-off slide into TP2.",
+            analystNote = "Risk-off decline reached TP2.",
             outcomePips = 94.0,
             outcomeRR = 2.76,
             closedDateLabel = "8d ago",
+            daysAgo = 8,
+            timestampLabel = "8d ago",
         ),
         ForexSignal(
             id = "cls_06",
@@ -415,10 +520,12 @@ object SignalCatalog {
             publishedLabel = "Closed",
             sessionTag = "London",
             confluences = listOf("Channel Top"),
-            analystNote = "Invalidated cleanly at stop loss (-1R).",
+            analystNote = "Invalidated at stop loss (-1R).",
             outcomePips = -20.0,
             outcomeRR = -1.0,
             closedDateLabel = "10d ago",
+            daysAgo = 10,
+            timestampLabel = "10d ago",
         ),
         ForexSignal(
             id = "cls_07",
@@ -435,12 +542,39 @@ object SignalCatalog {
             publishedLabel = "Closed",
             sessionTag = "New York",
             confluences = listOf("D1 Supply", "USD Momentum"),
-            analystNote = "Textbook swing delivery across 3 sessions.",
+            analystNote = "Swing setup reached TP2 across 3 sessions.",
             outcomePips = 76.0,
             outcomeRR = 2.71,
             closedDateLabel = "12d ago",
+            daysAgo = 12,
+            timestampLabel = "12d ago",
+        ),
+        ForexSignal(
+            id = "cls_08",
+            pairSymbol = "EUR/JPY",
+            direction = SignalDirection.BUY,
+            status = SignalStatus.CANCELLED,
+            timeframe = Timeframe.H4,
+            grade = ConfidenceGrade.B_PLUS,
+            entryPrice = 166.900,
+            stopLoss = 166.520,
+            takeProfit1 = 167.500,
+            takeProfit2 = 168.000,
+            takeProfit3 = 168.500,
+            publishedLabel = "Cancelled",
+            sessionTag = "London",
+            confluences = listOf("Pending Limit"),
+            analystNote = "Limit order cancelled after high-impact ECB release moved price away before fill.",
+            outcomePips = 0.0,
+            outcomeRR = 0.0,
+            closedDateLabel = "15d ago",
+            daysAgo = 15,
+            timestampLabel = "15d ago",
         ),
     )
+
+    val allHistorySignals: List<ForexSignal>
+        get() = (activeSignals + closedSignals).sortedBy { it.daysAgo }
 
     val allById: Map<String, ForexSignal> = (activeSignals + closedSignals).associateBy { it.id }
 }

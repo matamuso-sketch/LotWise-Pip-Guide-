@@ -454,13 +454,41 @@ fun RiskSettingsScreen(
             }
         }
 
-        item(key = "risk_disclaimer") {
-            Text(
-                text = stringResource(R.string.disclaimer_notice),
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.textTertiary,
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
-            )
+        item(key = "risk_about_card") {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                shape = RoundedCornerShape(18.dp),
+                border = BorderStroke(1.dp, colors.border),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings_about_card"),
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = "ABOUT & RISK DISCLAIMER",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = colors.caution,
+                    )
+                    Text(
+                        text = "${stringResource(R.string.app_name)} v${com.example.BuildConfig.VERSION_NAME} (${com.example.BuildConfig.VERSION_CODE}) · ${stringResource(R.string.app_tagline)}",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = stringResource(R.string.disclaimer_full),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = "Reference FX spot rates via Frankfurter. Ad slots currently use Google test ad units.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.textTertiary,
+                    )
+                }
+            }
         }
     }
 }

@@ -1,5 +1,7 @@
 package com.example.ui
 
+import android.app.Activity
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -40,10 +42,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.ads.RewardedAdManager
+import com.example.ui.components.PremiumComingSoonDialog
+import com.example.ui.components.UnlockSignalDialog
 import com.example.ui.screens.CalculatorScreen
+import com.example.ui.screens.DisclaimerGateScreen
 import com.example.ui.screens.HistoryScreen
 import com.example.ui.screens.RiskSettingsScreen
 import com.example.ui.screens.SignalDetailScreen
@@ -71,9 +78,29 @@ private val NavItems = listOf(
 fun LotWiseApp(
     viewModel: LotWiseViewModel,
     uiState: LotWiseUiState,
+    rewardedAdManager: RewardedAdManager,
 ) {
+    // Wait briefly for DataStore to resolve so returning users don't see a disclaimer flash
+    when (uiState.disclaimerAccepted) {
+        null -> {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.background),
+            )
+            return
+        }
+        false -> {
+            DisclaimerGateScreen(onAccept = viewModel::acceptDisclaimer)
+            return
+        }
+        true -> Unit
+    }
+
     val snackbarHostState = remember { SnackbarHostState() }
     val colors = LotWiseThemeTokens.colors
+    val context = LocalContext.current
+    val isRewardedReady by rewardedAdManager.isAdReady.collectAsStateWithLifecycle()
 
     LaunchedEffect(viewModel) {
         viewModel.snackbarEvents.collect { message ->
@@ -165,14 +192,15 @@ fun LotWiseApp(
                                     uiState = uiState,
                                     onSelectFilter = viewModel::selectFilter,
                                     onSearchChange = viewModel::updateSearchQuery,
-                                    onSignalClick = viewModel::openSignalDetail,
+                                    onSignalClick = viewModel::onSignalCardClicked,
                                     onBookmarkToggle = viewModel::toggleBookmark,
                                     onRefreshRates = { viewModel.refreshFxRates(silent = false) },
                                     onOpenRiskSettings = { viewModel.selectTab(MainTab.RISK) },
                                     modifier = Modifier.weight(1f),
                                 )
                                 VerticalDivider(color = colors.border)
-                                val paneSignal = activeSignal ?: uiState.filteredSignals.firstOrNull() ?: uiState.activeSignals.firstOrNull()
+                                val paneSignal = (activeSignal ?: uiState.filteredSignals.firstOrNull { uiState.isSignalUnlocked(it) }
+                                    ?: uiState.activeSignals.firstOrNull { uiState.isSignalUnlocked(it) })
                                 if (paneSignal != null) {
                                     SignalDetailScreen(
                                         signal = paneSignal,
@@ -195,7 +223,7 @@ fun LotWiseApp(
                                 uiState = uiState,
                                 onSelectFilter = viewModel::selectFilter,
                                 onSearchChange = viewModel::updateSearchQuery,
-                                onSignalClick = viewModel::openSignalDetail,
+                                onSignalClick = viewModel::onSignalCardClicked,
                                 onBookmarkToggle = viewModel::toggleBookmark,
                                 onRefreshRates = { viewModel.refreshFxRates(silent = false) },
                                 onOpenRiskSettings = { viewModel.selectTab(MainTab.RISK) },
@@ -225,9 +253,10 @@ fun LotWiseApp(
                             HistoryScreen(
                                 uiState = uiState,
                                 onSelectSegment = viewModel::selectHistorySegment,
+                                onSelectOutcomeFilter = viewModel::selectHistoryOutcomeFilter,
+                                onSelectPairFilter = viewModel::selectHistoryPairFilter,
                                 onSignalClick = { id ->
-                                    viewModel.selectTab(MainTab.SIGNALS)
-                                    viewModel.openSignalDetail(id)
+                                    viewModel.onSignalCardClicked(id)
                                 },
                                 onBookmarkToggle = viewModel::toggleBookmark,
                                 onReloadCalculation = viewModel::loadCalculationIntoCalculator,
@@ -255,6 +284,37 @@ fun LotWiseApp(
                 }
             }
         }
+    }
+
+    // Rewarded Ad Unlock Dialog
+    uiState.pendingUnlockSignal?.let { lockedSignal ->
+        UnlockSignalDialog(
+            signal = lockedSignal,
+            isAdReady = isRewardedReady,
+            onWatchAd = {
+                val activity = context as? Activity
+                rewardedAdManager.show(
+                    activity = activity,
+                    onRewardEarned = {
+                        viewModel.unlockSignalAfterReward(lockedSignal.id)
+                    },
+                    onUnavailable = { message ->
+                        viewModel.dismissUnlockDialog()
+                        viewModel.notifyMessage(message)
+                    },
+                    onDismissedWithoutReward = {
+                        viewModel.dismissUnlockDialog()
+                        viewModel.notifyMessage("Finish watching the ad to unlock this signal.")
+                    },
+                )
+            },
+            onGoPremium = viewModel::openPremiumDialog,
+            onDismiss = viewModel::dismissUnlockDialog,
+        )
+    }
+
+    if (uiState.showPremiumDialog) {
+        PremiumComingSoonDialog(onDismiss = viewModel::dismissPremiumDialog)
     }
 }
 

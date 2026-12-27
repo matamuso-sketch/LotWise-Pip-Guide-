@@ -21,13 +21,22 @@ abstract class LotWiseDatabase : RoomDatabase() {
         @Volatile
         private var INSTANCE: LotWiseDatabase? = null
 
+        /**
+         * All future Room schema bumps MUST add an explicit Migration(oldVersion, newVersion) here.
+         * Never use fallbackToDestructiveMigration() or deleteDatabase() — user data must survive updates.
+         */
+        val MIGRATIONS: Array<androidx.room.migration.Migration> = emptyArray()
+
         fun getInstance(context: Context): LotWiseDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
                     context.applicationContext,
                     LotWiseDatabase::class.java,
                     "lotwise_local.db",
-                ).build().also { INSTANCE = it }
+                )
+                    .addMigrations(*MIGRATIONS)
+                    .build()
+                    .also { INSTANCE = it }
             }
         }
     }

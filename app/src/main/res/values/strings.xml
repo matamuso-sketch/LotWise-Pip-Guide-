@@ -9,5 +9,8 @@
     <string name="action_open_calculator">Open in Calculator</string>
     <string name="action_copy_plan">Copy Plan</string>
     <string name="action_save_calculation">Save to Log</string>
-    <string name="disclaimer_notice">Reference FX spot rates via Frankfurter. Signal levels are illustrative technical setups for educational and position-sizing purposes only—not financial advice.</string>
+    <string name="disclaimer_full">LotWise is for education and analysis only. It is not financial advice. Forex and gold trading are high risk and you can lose all your money. Past signals do not guarantee future results. Trade only money you can afford to lose.</string>
+    <string name="disclaimer_short">Education &amp; analysis only — not financial advice. Trading forex and gold carries high risk; past signals do not guarantee future results.</string>
+    <string name="disclaimer_accept">I Understand</string>
+    <string name="disclaimer_notice">LotWise is for education and analysis only. It is not financial advice. Forex and gold trading are high risk and you can lose all your money. Past signals do not guarantee future results. Trade only money you can afford to lose.</string>
 </resources>

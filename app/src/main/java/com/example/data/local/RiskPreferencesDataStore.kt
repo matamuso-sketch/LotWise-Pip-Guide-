@@ -27,6 +27,8 @@ class RiskPreferencesDataStore(private val context: Context) {
         val LEVERAGE = intPreferencesKey("leverage")
         val MAX_DAILY_DRAWDOWN = doublePreferencesKey("max_daily_drawdown")
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val DISCLAIMER_ACCEPTED = androidx.datastore.preferences.core.booleanPreferencesKey("disclaimer_accepted")
+        val UNLOCKED_SIGNALS = stringPreferencesKey("unlocked_signals_map")
     }
 
     val riskProfileFlow: Flow<RiskProfile> = context.riskDataStore.data
@@ -52,6 +54,48 @@ class RiskPreferencesDataStore(private val context: Context) {
             )
         }
 
+    val disclaimerAcceptedFlow: Flow<Boolean?> = context.riskDataStore.data
+        .catch { exception ->
+            if (exception is IOException) {
+                emit(androidx.datastore.preferences.core.emptyPreferences())
+            } else {
+                throw exception
+            }
+        }
+        .map { prefs ->
+            prefs[Keys.DISCLAIMER_ACCEPTED] ?: false
+        }
+
+    val unlockedSignalsFlow: Flow<Map<String, Long>> = context.riskDataStore.data
+        .catch { exception ->
+            if (exception is IOException) {
+                emit(androidx.datastore.preferences.core.emptyPreferences())
+            } else {
+                throw exception
+            }
+        }
+        .map { prefs ->
+            val raw = prefs[Keys.UNLOCKED_SIGNALS].orEmpty()
+            decodeUnlockMap(raw)
+        }
+
+    suspend fun acceptDisclaimer() {
+        context.riskDataStore.edit { prefs ->
+            prefs[Keys.DISCLAIMER_ACCEPTED] = true
+        }
+    }
+
+    suspend fun unlockSignalFor24Hours(signalId: String, nowMillis: Long, durationMillis: Long) {
+        val expiry = nowMillis + durationMillis
+        context.riskDataStore.edit { prefs ->
+            val existing = decodeUnlockMap(prefs[Keys.UNLOCKED_SIGNALS].orEmpty())
+                .filterValues { it > nowMillis }
+                .toMutableMap()
+            existing[signalId] = expiry
+            prefs[Keys.UNLOCKED_SIGNALS] = encodeUnlockMap(existing)
+        }
+    }
+
     suspend fun updateRiskProfile(profile: RiskProfile) {
         context.riskDataStore.edit { prefs ->
             prefs[Keys.ACCOUNT_BALANCE] = profile.accountBalance.coerceIn(50.0, 10_000_000.0)
@@ -74,5 +118,25 @@ class RiskPreferencesDataStore(private val context: Context) {
         context.riskDataStore.edit { prefs ->
             prefs[Keys.THEME_MODE] = mode.name
         }
+    }
+
+    private fun decodeUnlockMap(raw: String): Map<String, Long> {
+        if (raw.isBlank()) return emptyMap()
+        return raw.split(";")
+            .mapNotNull { entry ->
+                val parts = entry.split(":")
+                if (parts.size == 2) {
+                    val id = parts[0].trim()
+                    val ts = parts[1].trim().toLongOrNull()
+                    if (id.isNotEmpty() && ts != null) id to ts else null
+                } else {
+                    null
+                }
+            }
+            .toMap()
+    }
+
+    private fun encodeUnlockMap(map: Map<String, Long>): String {
+        return map.entries.joinToString(";") { "${it.key}:${it.value}" }
     }
 }

@@ -25,6 +25,10 @@ class LotWiseRepository(
 ) {
     val riskProfile: Flow<RiskProfile> = riskPrefs.riskProfileFlow
 
+    val disclaimerAccepted: Flow<Boolean?> = riskPrefs.disclaimerAcceptedFlow
+
+    val unlockedSignals: Flow<Map<String, Long>> = riskPrefs.unlockedSignalsFlow
+
     val bookmarkedSignalIds: Flow<Set<String>> = dao.observeBookmarkedIds().map { it.toSet() }
 
     val calculationLog: Flow<List<CalculationLogItem>> = dao.observeCalculations().map { list ->
@@ -78,6 +82,20 @@ class LotWiseRepository(
     fun getActiveSignals(): List<ForexSignal> = SignalCatalog.activeSignals
 
     fun getClosedSignals(): List<ForexSignal> = SignalCatalog.closedSignals
+
+    fun getAllHistorySignals(): List<ForexSignal> = SignalCatalog.allHistorySignals
+
+    suspend fun acceptDisclaimer() {
+        riskPrefs.acceptDisclaimer()
+    }
+
+    suspend fun unlockSignalFor24Hours(signalId: String) {
+        riskPrefs.unlockSignalFor24Hours(
+            signalId = signalId,
+            nowMillis = System.currentTimeMillis(),
+            durationMillis = com.example.ads.AdMobConfig.REWARD_UNLOCK_DURATION_MILLIS,
+        )
+    }
 
     suspend fun refreshLiveFxRates(): Result<FxRatesSnapshot> = withContext(Dispatchers.IO) {
         try {

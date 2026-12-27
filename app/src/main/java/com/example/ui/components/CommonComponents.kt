@@ -167,6 +167,7 @@ fun StatusPill(
         SignalStatus.HIT_TP1 -> colors.info to colors.infoContainer
         SignalStatus.HIT_TP2, SignalStatus.HIT_TP3 -> colors.buy to colors.buyContainer
         SignalStatus.STOPPED -> colors.sell to colors.sellContainer
+        SignalStatus.CANCELLED -> colors.textTertiary to colors.cardElevated
     }
     Surface(
         modifier = modifier,

@@ -23,6 +23,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Tune
@@ -84,13 +86,15 @@ fun SignalsScreen(
     val signals = uiState.filteredSignals
     val riskAmount = uiState.riskProfile.accountBalance * (uiState.riskProfile.riskPercent / 100.0)
 
-    LazyColumn(
-        modifier = modifier
-            .fillMaxSize()
-            .testTag("signals_list"),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
+    Column(modifier = modifier.fillMaxSize()) {
+        LazyColumn(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .testTag("signals_list"),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
         // Brand Hero Header
         item(key = "hero_header") {
             TerminalHeroBackdrop(modifier = Modifier.fillMaxWidth()) {
@@ -372,21 +376,27 @@ fun SignalsScreen(
                     usdRates = uiState.fxRates.usdRates,
                     isBookmarked = uiState.bookmarkedIds.contains(signal.id),
                     isSelected = uiState.selectedSignalId == signal.id,
+                    isLocked = !uiState.isSignalUnlocked(signal),
+                    unlockHoursLeft = uiState.remainingUnlockHours(signal.id),
                     onClick = { onSignalClick(signal.id) },
                     onBookmarkToggle = { onBookmarkToggle(signal.id) },
                 )
             }
         }
 
-        // Subtle Footer Disclaimer
+        // Short Risk Disclaimer Footer
         item(key = "disclaimer_footer") {
             Text(
-                text = stringResource(R.string.disclaimer_notice),
+                text = stringResource(R.string.disclaimer_short),
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.textTertiary,
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 12.dp),
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 10.dp),
             )
         }
+        }
+
+        // Anchored AdMob Banner (strictly above bottom nav, never overlapping cards or buttons)
+        com.example.ads.AdMobBannerSlot()
     }
 }
 
@@ -397,6 +407,8 @@ fun SignalCard(
     usdRates: Map<String, Double>,
     isBookmarked: Boolean,
     isSelected: Boolean = false,
+    isLocked: Boolean = false,
+    unlockHoursLeft: Int = 0,
     onClick: () -> Unit,
     onBookmarkToggle: () -> Unit,
     modifier: Modifier = Modifier,
@@ -445,6 +457,54 @@ fun SignalCard(
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         DirectionPill(direction = signal.direction)
+                        if (isLocked) {
+                            Surface(
+                                color = colors.cautionContainer,
+                                shape = RoundedCornerShape(6.dp),
+                                border = BorderStroke(1.dp, colors.caution.copy(alpha = 0.4f)),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Lock,
+                                        contentDescription = "Locked",
+                                        tint = colors.caution,
+                                        modifier = Modifier.size(11.dp),
+                                    )
+                                    Text(
+                                        text = "PRO",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                                        color = colors.caution,
+                                    )
+                                }
+                            }
+                        } else if (signal.isLockedForFree && unlockHoursLeft > 0) {
+                            Surface(
+                                color = colors.buyContainer,
+                                shape = RoundedCornerShape(6.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.LockOpen,
+                                        contentDescription = "Unlocked",
+                                        tint = colors.buy,
+                                        modifier = Modifier.size(11.dp),
+                                    )
+                                    Text(
+                                        text = "${unlockHoursLeft}h",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                                        color = colors.buy,
+                                    )
+                                }
+                            }
+                        }
                     }
                     Spacer(modifier = Modifier.height(3.dp))
                     Row(
@@ -473,91 +533,138 @@ fun SignalCard(
                 }
             }
 
-            // Levels Row: Entry / SL / TP1 / TP2
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                LevelColumn(
-                    label = "ENTRY",
-                    value = LotSizeEngine.formatPrice(pair, signal.entryPrice),
-                    valueColor = MaterialTheme.colorScheme.onSurface,
-                    sub = signal.sessionTag,
-                )
-                LevelColumn(
-                    label = "STOP LOSS",
-                    value = LotSizeEngine.formatPrice(pair, signal.stopLoss),
-                    valueColor = colors.sell,
-                    sub = "-${LotSizeEngine.formatPips(calc.stopLossPips)} pips",
-                )
-                LevelColumn(
-                    label = "TP1",
-                    value = LotSizeEngine.formatPrice(pair, signal.takeProfit1),
-                    valueColor = colors.buy,
-                    sub = "+${LotSizeEngine.formatPips(tp1Pips)} pips",
-                )
-                LevelColumn(
-                    label = "R:R (TP2)",
-                    value = calc.riskRewardRatio?.let { LotSizeEngine.formatRR(it) } ?: "—",
-                    valueColor = colors.caution,
-                    sub = "Score ${signal.grade.score}%",
-                    alignment = Alignment.End,
-                )
-            }
-
-            // Mini Price Ladder Visual Bar
-            MiniPriceLadder(signal = signal)
-
-            // Signature LotWise Highlight Strip: Right Lot Size!
-            val stripAccent = if (calc.isBelowMinimum) colors.caution else accentColor
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(stripAccent.copy(alpha = if (calc.isBelowMinimum) 0.14f else 0.10f))
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Row(
-                    modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+            if (isLocked) {
+                Surface(
+                    color = colors.cautionContainer.copy(alpha = 0.55f),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, colors.caution.copy(alpha = 0.35f)),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Box(
+                    Row(
                         modifier = Modifier
-                            .size(6.dp)
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(stripAccent),
-                    )
-                    Column {
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Lock,
+                                contentDescription = "Locked signal",
+                                tint = colors.caution,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Column {
+                                Text(
+                                    text = "Entry, SL, TP & Lot Size Locked",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = colors.caution,
+                                )
+                                Text(
+                                    text = "Tap to watch a short ad (24h unlock) or Go Premium",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
                         Text(
-                            text = if (calc.isBelowMinimum) "CALCULATED LOT SIZE" else "RECOMMENDED LOT SIZE",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Bold,
-                            ),
-                            color = stripAccent,
-                        )
-                        Text(
-                            text = if (calc.isBelowMinimum) {
-                                LotSizeEngine.formatBelowMinimumMessage(calc, riskProfile.accountCurrency)
-                            } else {
-                                "Risk ${LotSizeEngine.formatMoney(calc.actualRiskAmount, riskProfile.accountCurrency)} · ${LotSizeEngine.formatUnits(calc.units)} units"
-                            },
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontWeight = if (calc.isBelowMinimum) FontWeight.Medium else FontWeight.Normal,
-                            ),
-                            color = if (calc.isBelowMinimum) colors.caution else MaterialTheme.colorScheme.onSurfaceVariant,
+                            text = "Unlock",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            color = colors.caution,
                         )
                     }
                 }
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "${LotSizeEngine.formatDisplayLots(calc)} Lots",
-                    style = LotWiseMonoStyles.PriceLarge,
-                    color = stripAccent,
-                )
+            } else {
+                // Levels Row: Entry / SL / TP1 / TP2
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    LevelColumn(
+                        label = "ENTRY",
+                        value = LotSizeEngine.formatPrice(pair, signal.entryPrice),
+                        valueColor = MaterialTheme.colorScheme.onSurface,
+                        sub = signal.sessionTag,
+                    )
+                    LevelColumn(
+                        label = "STOP LOSS",
+                        value = LotSizeEngine.formatPrice(pair, signal.stopLoss),
+                        valueColor = colors.sell,
+                        sub = "-${LotSizeEngine.formatPips(calc.stopLossPips)} pips",
+                    )
+                    LevelColumn(
+                        label = "TP1",
+                        value = LotSizeEngine.formatPrice(pair, signal.takeProfit1),
+                        valueColor = colors.buy,
+                        sub = "+${LotSizeEngine.formatPips(tp1Pips)} pips",
+                    )
+                    LevelColumn(
+                        label = "R:R (TP2)",
+                        value = calc.riskRewardRatio?.let { LotSizeEngine.formatRR(it) } ?: "—",
+                        valueColor = colors.caution,
+                        sub = "Score ${signal.grade.score}%",
+                        alignment = Alignment.End,
+                    )
+                }
+
+                // Mini Price Ladder Visual Bar
+                MiniPriceLadder(signal = signal)
+
+                // Signature LotWise Highlight Strip: Right Lot Size!
+                val stripAccent = if (calc.isBelowMinimum) colors.caution else accentColor
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(stripAccent.copy(alpha = if (calc.isBelowMinimum) 0.14f else 0.10f))
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(stripAccent),
+                        )
+                        Column {
+                            Text(
+                                text = if (calc.isBelowMinimum) "CALCULATED LOT SIZE" else "RECOMMENDED LOT SIZE",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Bold,
+                                ),
+                                color = stripAccent,
+                            )
+                            Text(
+                                text = if (calc.isBelowMinimum) {
+                                    LotSizeEngine.formatBelowMinimumMessage(calc, riskProfile.accountCurrency)
+                                } else {
+                                    "Risk ${LotSizeEngine.formatMoney(calc.actualRiskAmount, riskProfile.accountCurrency)} · ${LotSizeEngine.formatUnits(calc.units)} units"
+                                },
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontWeight = if (calc.isBelowMinimum) FontWeight.Medium else FontWeight.Normal,
+                                ),
+                                color = if (calc.isBelowMinimum) colors.caution else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "${LotSizeEngine.formatDisplayLots(calc)} Lots",
+                        style = LotWiseMonoStyles.PriceLarge,
+                        color = stripAccent,
+                    )
+                }
             }
         }
     }

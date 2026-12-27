@@ -11,10 +11,13 @@ import com.example.model.CalculationLogItem
 import com.example.model.CurrencyPair
 import com.example.model.ForexSignal
 import com.example.model.FxRatesSnapshot
+import com.example.model.HistoryOutcome
 import com.example.model.LotCalculationResult
 import com.example.model.PairCatalog
 import com.example.model.RiskProfile
+import com.example.model.SignalCatalog
 import com.example.model.SignalDirection
+import com.example.model.SignalHistorySummary
 import com.example.model.SignalStatus
 import com.example.model.ThemeMode
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -49,9 +52,17 @@ enum class SignalFilter(val label: String) {
 }
 
 enum class HistorySegment(val label: String) {
+    PERFORMANCE("History"),
     SAVED("Saved"),
     CALC_LOG("Calc Log"),
-    PERFORMANCE("Stats"),
+}
+
+enum class HistoryOutcomeFilter(val label: String) {
+    ALL("All"),
+    WINS("Wins"),
+    LOSSES("Losses"),
+    OPEN("Open"),
+    CANCELLED("Cancelled"),
 }
 
 enum class StopLossInputMode(val label: String) {
@@ -77,7 +88,13 @@ data class LotWiseUiState(
     val selectedSignalId: String? = null,
     val signalFilter: SignalFilter = SignalFilter.ALL,
     val searchQuery: String = "",
-    val historySegment: HistorySegment = HistorySegment.SAVED,
+    val historySegment: HistorySegment = HistorySegment.PERFORMANCE,
+    val historyOutcomeFilter: HistoryOutcomeFilter = HistoryOutcomeFilter.ALL,
+    val historyPairFilter: String = "ALL",
+    val disclaimerAccepted: Boolean? = null, // null = loading from DataStore
+    val unlockedSignals: Map<String, Long> = emptyMap(),
+    val pendingUnlockSignalId: String? = null,
+    val showPremiumDialog: Boolean = false,
     val riskProfile: RiskProfile = RiskProfile(),
     val fxRates: FxRatesSnapshot = FxRatesSnapshot(
         usdRates = PairCatalog.defaultUsdRates,
@@ -88,6 +105,7 @@ data class LotWiseUiState(
     val isRefreshingRates: Boolean = false,
     val activeSignals: List<ForexSignal> = emptyList(),
     val closedSignals: List<ForexSignal> = emptyList(),
+    val allHistorySignals: List<ForexSignal> = emptyList(),
     val bookmarkedIds: Set<String> = emptySet(),
     val calculationLog: List<CalculationLogItem> = emptyList(),
     val calculator: CalculatorState = CalculatorState(),
@@ -95,6 +113,43 @@ data class LotWiseUiState(
     val selectedSignal: ForexSignal?
         get() = selectedSignalId?.let { id ->
             activeSignals.firstOrNull { it.id == id } ?: closedSignals.firstOrNull { it.id == id }
+        }
+
+    val pendingUnlockSignal: ForexSignal?
+        get() = pendingUnlockSignalId?.let { id ->
+            activeSignals.firstOrNull { it.id == id } ?: closedSignals.firstOrNull { it.id == id }
+        }
+
+    fun isSignalUnlocked(signal: ForexSignal, nowMillis: Long = System.currentTimeMillis()): Boolean {
+        if (!signal.isLockedForFree) return true
+        val expiry = unlockedSignals[signal.id] ?: return false
+        return expiry > nowMillis
+    }
+
+    fun remainingUnlockHours(signalId: String, nowMillis: Long = System.currentTimeMillis()): Int {
+        val expiry = unlockedSignals[signalId] ?: return 0
+        val diff = expiry - nowMillis
+        if (diff <= 0L) return 0
+        return ((diff + 3_599_999L) / 3_600_000L).toInt().coerceAtLeast(1)
+    }
+
+    val historySummary: SignalHistorySummary
+        get() = SignalCatalog.computeHistorySummary(allHistorySignals)
+
+    val historyAvailablePairs: List<String>
+        get() = allHistorySignals.map { it.pairSymbol }.distinct().sorted()
+
+    val filteredHistorySignals: List<ForexSignal>
+        get() = allHistorySignals.filter { sig ->
+            val matchesOutcome = when (historyOutcomeFilter) {
+                HistoryOutcomeFilter.ALL -> true
+                HistoryOutcomeFilter.WINS -> sig.historyOutcome == HistoryOutcome.WIN
+                HistoryOutcomeFilter.LOSSES -> sig.historyOutcome == HistoryOutcome.LOSS
+                HistoryOutcomeFilter.OPEN -> sig.historyOutcome == HistoryOutcome.OPEN
+                HistoryOutcomeFilter.CANCELLED -> sig.historyOutcome == HistoryOutcome.CANCELLED
+            }
+            val matchesPair = historyPairFilter == "ALL" || sig.pairSymbol == historyPairFilter
+            matchesOutcome && matchesPair
         }
 
     val filteredSignals: List<ForexSignal>
@@ -167,7 +222,11 @@ class LotWiseViewModel(private val repository: LotWiseRepository) : ViewModel() 
     private val _selectedSignalId = MutableStateFlow<String?>(null)
     private val _signalFilter = MutableStateFlow(SignalFilter.ALL)
     private val _searchQuery = MutableStateFlow("")
-    private val _historySegment = MutableStateFlow(HistorySegment.SAVED)
+    private val _historySegment = MutableStateFlow(HistorySegment.PERFORMANCE)
+    private val _historyOutcomeFilter = MutableStateFlow(HistoryOutcomeFilter.ALL)
+    private val _historyPairFilter = MutableStateFlow("ALL")
+    private val _pendingUnlockSignalId = MutableStateFlow<String?>(null)
+    private val _showPremiumDialog = MutableStateFlow(false)
     private val _isRefreshingRates = MutableStateFlow(false)
     private val _calculator = MutableStateFlow(CalculatorState())
 
@@ -176,6 +235,7 @@ class LotWiseViewModel(private val repository: LotWiseRepository) : ViewModel() 
 
     private val activeSignals = repository.getActiveSignals()
     private val closedSignals = repository.getClosedSignals()
+    private val allHistorySignals = repository.getAllHistorySignals()
 
     private data class NavFilterTuple(
         val tab: MainTab,
@@ -195,11 +255,30 @@ class LotWiseViewModel(private val repository: LotWiseRepository) : ViewModel() 
         NavFilterTuple(tab, sigId, filter, search, hist)
     }
 
+    private data class HistoryGateTuple(
+        val outcomeFilter: HistoryOutcomeFilter,
+        val pairFilter: String,
+        val pendingUnlockId: String?,
+        val showPremium: Boolean,
+        val disclaimerAccepted: Boolean?,
+    )
+
+    private val historyGateFlow = combine(
+        _historyOutcomeFilter,
+        _historyPairFilter,
+        _pendingUnlockSignalId,
+        _showPremiumDialog,
+        repository.disclaimerAccepted,
+    ) { outcome, pair, pendingId, showPrem, accepted ->
+        HistoryGateTuple(outcome, pair, pendingId, showPrem, accepted)
+    }
+
     private data class DataTuple(
         val profile: RiskProfile,
         val fx: FxRatesSnapshot,
         val bookmarks: Set<String>,
         val logs: List<CalculationLogItem>,
+        val unlocked: Map<String, Long>,
     )
 
     private val dataFlow = combine(
@@ -207,27 +286,36 @@ class LotWiseViewModel(private val repository: LotWiseRepository) : ViewModel() 
         repository.fxRates,
         repository.bookmarkedSignalIds,
         repository.calculationLog,
-    ) { profile, fx, bookmarks, logs ->
-        DataTuple(profile, fx, bookmarks, logs)
+        repository.unlockedSignals,
+    ) { profile, fx, bookmarks, logs, unlocked ->
+        DataTuple(profile, fx, bookmarks, logs, unlocked)
     }
 
     val uiState: StateFlow<LotWiseUiState> = combine(
         navFilterFlow,
+        historyGateFlow,
         dataFlow,
         _isRefreshingRates,
         _calculator,
-    ) { nav, data, refreshing, calc ->
+    ) { nav, gate, data, refreshing, calc ->
         LotWiseUiState(
             activeTab = nav.tab,
             selectedSignalId = nav.selectedSignalId,
             signalFilter = nav.filter,
             searchQuery = nav.search,
             historySegment = nav.historySeg,
+            historyOutcomeFilter = gate.outcomeFilter,
+            historyPairFilter = gate.pairFilter,
+            disclaimerAccepted = gate.disclaimerAccepted,
+            unlockedSignals = data.unlocked,
+            pendingUnlockSignalId = gate.pendingUnlockId,
+            showPremiumDialog = gate.showPremium,
             riskProfile = data.profile,
             fxRates = data.fx,
             isRefreshingRates = refreshing,
             activeSignals = activeSignals,
             closedSignals = closedSignals,
+            allHistorySignals = allHistorySignals,
             bookmarkedIds = data.bookmarks,
             calculationLog = data.logs,
             calculator = calc,
@@ -238,6 +326,7 @@ class LotWiseViewModel(private val repository: LotWiseRepository) : ViewModel() 
         initialValue = LotWiseUiState(
             activeSignals = activeSignals,
             closedSignals = closedSignals,
+            allHistorySignals = allHistorySignals,
         ),
     )
 
@@ -283,8 +372,56 @@ class LotWiseViewModel(private val repository: LotWiseRepository) : ViewModel() 
         _searchQuery.value = query
     }
 
+    fun acceptDisclaimer() {
+        viewModelScope.launch {
+            repository.acceptDisclaimer()
+        }
+    }
+
     fun selectHistorySegment(segment: HistorySegment) {
         _historySegment.value = segment
+    }
+
+    fun selectHistoryOutcomeFilter(filter: HistoryOutcomeFilter) {
+        _historyOutcomeFilter.value = filter
+    }
+
+    fun selectHistoryPairFilter(pairSymbol: String) {
+        _historyPairFilter.value = pairSymbol
+    }
+
+    fun onSignalCardClicked(signalId: String) {
+        val state = uiState.value
+        val signal = state.activeSignals.firstOrNull { it.id == signalId }
+            ?: state.closedSignals.firstOrNull { it.id == signalId }
+            ?: return
+        if (state.isSignalUnlocked(signal)) {
+            _selectedSignalId.value = signalId
+        } else {
+            _pendingUnlockSignalId.value = signalId
+        }
+    }
+
+    fun dismissUnlockDialog() {
+        _pendingUnlockSignalId.value = null
+    }
+
+    fun openPremiumDialog() {
+        _pendingUnlockSignalId.value = null
+        _showPremiumDialog.value = true
+    }
+
+    fun dismissPremiumDialog() {
+        _showPremiumDialog.value = false
+    }
+
+    fun unlockSignalAfterReward(signalId: String) {
+        _pendingUnlockSignalId.value = null
+        viewModelScope.launch {
+            repository.unlockSignalFor24Hours(signalId)
+            _selectedSignalId.value = signalId
+            _snackbarEvents.emit("Signal unlocked for 24 hours")
+        }
     }
 
     fun toggleBookmark(signalId: String) {

@@ -167,4 +167,23 @@ class LotSizeEngineTest {
         )
         assertTrue(result.exceedsDailyLimit)
     }
+
+    @Test
+    fun historySummaryMatchesRealRecordsOnly() {
+        val all = com.example.model.SignalCatalog.allHistorySignals
+        val summary = com.example.model.SignalCatalog.computeHistorySummary(all)
+        val expectedWins = all.count { it.historyOutcome == com.example.model.HistoryOutcome.WIN }
+        val expectedLosses = all.count { it.historyOutcome == com.example.model.HistoryOutcome.LOSS }
+        val expectedOpen = all.count { it.historyOutcome == com.example.model.HistoryOutcome.OPEN }
+        val expectedCancelled = all.count { it.historyOutcome == com.example.model.HistoryOutcome.CANCELLED }
+
+        assertEquals(all.size, summary.totalSignals)
+        assertEquals(expectedWins, summary.wins)
+        assertEquals(expectedLosses, summary.losses)
+        assertEquals(expectedOpen, summary.openCount)
+        assertEquals(expectedCancelled, summary.cancelledCount)
+        assertTrue(expectedCancelled >= 1)
+        val expectedWinRate = (expectedWins.toDouble() / (expectedWins + expectedLosses)) * 100.0
+        assertEquals(expectedWinRate, summary.winRatePercent, 0.001)
+    }
 }
