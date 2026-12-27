@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.MyApplication" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/lotwise_navy_bg</item>
+        <item name="android:statusBarColor">@color/lotwise_navy_bg</item>
+        <item name="android:navigationBarColor">@color/lotwise_navy_deep</item>
+        <item name="android:windowSplashScreenBackground">@color/lotwise_navy_bg</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_lotwise_fg</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@color/lotwise_navy_deep</item>
+    </style>
+</resources>

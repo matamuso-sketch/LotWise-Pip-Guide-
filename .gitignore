@@ -16,4 +16,6 @@
 local.properties
 .env
 debug.keystore
+lotwise-permanent.keystore
+*.keystore
 .android-preview/
